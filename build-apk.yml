@@ -1,0 +1,78 @@
+
+name: Build Receiver Studio APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Extract Project
+        run: |
+          mkdir -p unpacked
+          unzip -q -o ReceiverStudio-GitHub.zip -d unpacked
+
+      - name: Locate Project
+        run: |
+          CONFIG=$(find unpacked -type f \( -name "capacitor.config.ts" -o -name "capacitor.config.json" -o -name "capacitor.config.js" \) -print -quit)
+
+          if [ -n "$CONFIG" ]; then
+            PROJECT_DIR=$(dirname "$CONFIG")
+          else
+            PACKAGE=$(find unpacked -type f -name "package.json" -not -path "*/node_modules/*" -not -path "*/android/*" -print -quit)
+            if [ -z "$PACKAGE" ]; then
+              echo "ERROR: package.json not found"
+              exit 1
+            fi
+            PROJECT_DIR=$(dirname "$PACKAGE")
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Install Dependencies
+        run: |
+          cd "$PROJECT_DIR"
+          npm install
+
+      - name: Prepare Android
+        run: |
+          cd "$PROJECT_DIR"
+
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+          npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          cd "$PROJECT_DIR/android"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReceiverStudio-APK
+          path: unpacked/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
